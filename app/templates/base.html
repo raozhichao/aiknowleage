@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}生产资料库{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/">生产资料库</a>
+      {% if user %}
+      <nav>
+        <a href="/">首页</a>
+        <a href="/search">检索</a>
+        <a href="/submit">投稿</a>
+        <a href="/me/submissions">我的投稿</a>
+        <a href="/review">待审批</a>
+        {% if user.is_admin %}
+        <a href="/admin/users">账号</a>
+        <a href="/admin/spaces">空间</a>
+        <a href="/admin/library">资料总库</a>
+        <a href="/admin/audit">审计</a>
+        {% endif %}
+      </nav>
+      <form class="who" method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <span>{{ user.display_name }}</span>
+        <button class="secondary" type="submit">退出</button>
+      </form>
+      {% else %}
+      <nav><a href="/login">登录</a></nav>
+      {% endif %}
+    </header>
+    {% if msg_text %}<p class="banner" data-msg="{{ msg }}">{{ msg_text }}</p>{% endif %}
+    {% block content %}{% endblock %}
+    <footer>企业内部使用。不提供公开链接或匿名访问。请仅在企业网络内部署。</footer>
+  </div>
+  <script src="/static/submit.js"></script>
+  <script src="/static/preview.js"></script>
+</body>
+</html>

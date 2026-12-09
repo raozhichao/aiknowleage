@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}登录 · 生产资料库{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>登录</h1>
+  <p class="meta">内部账号由管理员创建，不开放自助注册。</p>
+  {% if error %}<p class="error" data-login-error>{{ error }}</p>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="username">用户名</label>
+    <input id="username" name="username" type="text" autocomplete="username" required>
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <p><button type="submit">登录</button></p>
+  </form>
+</section>
+{% endblock %}

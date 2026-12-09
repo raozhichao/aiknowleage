@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}提交新版本 · 生产资料库{% endblock %}
+{% block content %}
+<h1>提交新版本</h1>
+<p class="meta">{{ space_name }} · {{ type_label }}。审核期间，当前已发布版本继续可用。驳回不会替换它。</p>
+<form method="post" action="/items/{{ item_id }}/new-version" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="source_version_id" value="{{ version_id }}">
+  <label for="title">标题</label>
+  <input id="title" name="title" type="text" required maxlength="200" value="{{ title }}">
+  <label for="summary">简介 / 说明</label>
+  <textarea id="summary" name="summary">{{ summary }}</textarea>
+  <label for="tags">标签</label>
+  <input id="tags" name="tags" type="text" value="{{ tags|join(' ') }}">
+  {% if item_type == "github" %}
+  <label for="github_url">GitHub 仓库地址</label>
+  <input id="github_url" name="github_url" type="text" required value="{{ github_url }}">
+  {% else %}
+  <label for="file">替换文件</label>
+  <input id="file" name="file" type="file">
+  <p class="meta">不选择新文件时，沿用你有权查看的上一份文件。若上传校验失败，不会产生新版本，已发布版本保持不变。</p>
+  {% endif %}
+  <p><button type="submit">提交新版本</button></p>
+</form>
+{% endblock %}

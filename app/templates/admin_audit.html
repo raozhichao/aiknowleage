@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}审计 · 生产资料库{% endblock %}
+{% block content %}
+<h1>审计日志</h1>
+<p class="meta">保留事件发生后 30 天。记录操作者、时间、动作、对象和结果，不记录文件内容或下载令牌。普通成员不能查看或修改。</p>
+<form class="filters" method="get" action="/admin/audit">
+  <label>条目编号
+    <input type="text" name="item_id" value="{{ item_id }}">
+  </label>
+  <label>动作
+    <select name="action">
+      <option value="">全部</option>
+      {% for key, label in actions.items() %}
+      <option value="{{ key }}" {% if action == key %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">查询</button>
+</form>
+<table>
+  <thead><tr><th>时间（上海）</th><th>操作者</th><th>动作</th><th>结果</th><th>对象</th><th>说明</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr
+      data-audit-id="{{ row.id }}"
+      data-action="{{ row.action }}"
+      data-result="{{ row.result }}"
+      data-object-id="{{ row.object_id }}"
+      data-item-id="{{ row.item_id or '' }}"
+      data-actor="{{ row.actor_name }}"
+      data-time="{{ row.created_at }}"
+      {% if row.old_status %}data-old-status="{{ row.old_status }}" data-new-status="{{ row.new_status }}"{% endif %}
+    >
+      <td>{{ row.created_at|fmt_time }}</td>
+      <td>{{ row.actor_name }}</td>
+      <td>{{ action_label(row.action) }}</td>
+      <td>{{ result_label(row.result) }}</td>
+      <td class="meta">{{ row.object_type }} {{ row.object_id }}</td>
+      <td>{{ row.summary }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="meta">没有保留期内的记录。</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}我的投稿 · 生产资料库{% endblock %}
+{% block content %}
+<h1>我的投稿</h1>
+<ul class="results" data-submissions>
+  {% for item in submissions %}
+  <li data-version-id="{{ item.version_id }}" data-status="{{ item.status }}" data-title="{{ item.title }}">
+    <strong>{{ item.title }}</strong>
+    <div class="meta">{{ item.space_name }} · 版本 {{ item.version_number }} · {{ status_label(item.status) }} · {{ item.submitted_at|fmt_time }}</div>
+    {% if item.reject_reason %}<p data-reject-reason>{{ item.reject_reason }}</p>{% endif %}
+    <div class="row-actions">
+      {% if item.can_open %}<a href="/items/{{ item.item_id }}/versions/{{ item.version_id }}">查看</a>{% endif %}
+      {% if item.can_resubmit %}<a href="/items/{{ item.item_id }}/new-version?source={{ item.version_id }}">修改后重提</a>{% endif %}
+    </div>
+  </li>
+  {% else %}
+  <li class="meta">还没有投稿。</li>
+  {% endfor %}
+</ul>
+{% endblock %}

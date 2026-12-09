@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ space.name }} 权限 · 生产资料库{% endblock %}
+{% block content %}
+<h1>{{ space.name }}</h1>
+<p class="meta">{{ kind_label(space.kind) }}。查看和下载分开授予。权限在对方的下一次请求生效，不需要重新登录。</p>
+{% if space.kind == "training" %}
+<p class="note">全员培训区对在职员工默认开放查看。下载、投稿和维护不会默认授予。</p>
+{% endif %}
+<form class="panel" method="post" action="/admin/spaces/{{ space.id }}/grants">
+  <h2>设置成员权限</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="user_id">员工</label>
+  <select id="user_id" name="user_id" required>
+    {% for account in users %}
+    <option value="{{ account.id }}">{{ account.display_name }}（{{ account.username }}）</option>
+    {% endfor %}
+  </select>
+  <div class="checks">
+    <label><input type="checkbox" name="can_view" value="1"> 查看</label>
+    <label><input type="checkbox" name="can_download" value="1"> 下载</label>
+    <label><input type="checkbox" name="can_submit" value="1"> 投稿</label>
+    <label><input type="checkbox" name="can_maintain" value="1"> 维护</label>
+  </div>
+  <p><button type="submit">保存</button></p>
+</form>
+<table>
+  <thead><tr><th>成员</th><th>权限</th><th></th></tr></thead>
+  <tbody>
+    {% for member in members %}
+    <tr data-member-id="{{ member.id }}" data-username="{{ member.username }}">
+      <td>{{ member.display_name }}<br><span class="meta">{{ member.username }}</span></td>
+      <td>
+        {% if member.can_view %}查看 {% endif %}
+        {% if member.can_download %}下载 {% endif %}
+        {% if member.can_submit %}投稿 {% endif %}
+        {% if member.can_maintain %}维护{% endif %}
+      </td>
+      <td>
+        <form method="post" action="/admin/spaces/{{ space.id }}/grants/{{ member.id }}/remove">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="danger" type="submit">移除</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="meta">还没有单独授权。</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · 生产资料库{% endblock %}
+{% block content %}
+<article
+  data-item-id="{{ item_id }}"
+  data-version-id="{{ version_id }}"
+  data-status="{{ status }}"
+  {% if preview_mode in ["pdf", "image", "video", "html"] %}data-preview-url="/items/{{ item_id }}/versions/{{ version_id }}/preview"{% endif %}
+>
+  <p class="meta"><a href="/spaces/{{ space_id }}">{{ space_name }}</a> · {{ type_label }} · {{ status_label(status) }} · 版本 {{ version_number }}</p>
+  <h1 data-title="{{ title }}">{{ title }}</h1>
+  {% if summary %}<p data-summary>{{ summary }}</p>{% endif %}
+  {% if tags %}<p class="meta" data-tags>{{ tags|join(' ') }}</p>{% endif %}
+  {% if filename %}<p class="meta" data-filename="{{ filename }}">文件名：{{ filename }}</p>{% endif %}
+  <p class="meta">投稿人 {{ submitter_name }} · {{ submitted_at|fmt_time }}{% if reviewer_name %} · 审核 {{ reviewer_name }} {{ reviewed_at|fmt_time }}{% endif %}</p>
+  {% if reject_reason %}<p class="error" data-reject-reason>{{ reject_reason }}</p>{% endif %}
+
+  {% if preview_mode == "html" %}
+  <div class="preview" data-preview>{{ preview_html }}</div>
+  {% elif preview_mode == "pdf" %}
+  <iframe data-preview title="PDF 预览" src="/items/{{ item_id }}/versions/{{ version_id }}/preview"></iframe>
+  {% elif preview_mode == "image" %}
+  <img data-preview alt="{{ title }}" src="/items/{{ item_id }}/versions/{{ version_id }}/preview">
+  {% elif preview_mode == "video" %}
+  <video data-preview data-preview-video controls preload="metadata" src="/items/{{ item_id }}/versions/{{ version_id }}/preview"></video>
+  <p class="error" data-video-error hidden>无法播放该视频。预览失败不会提供原件下载。</p>
+  {% elif preview_mode == "github" %}
+  <p><a data-github-url href="{{ github_url }}" rel="noopener noreferrer nofollow" target="_blank">在 GitHub 打开</a></p>
+  <p class="meta">资料库只保存链接和说明，不复制仓库内容。能否打开仓库由 GitHub 决定。</p>
+  {% elif preview_mode == "error" %}
+  <p class="error" data-preview-error>{{ preview_error }}</p>
+  {% else %}
+  <p data-no-preview>此类型不提供在线预览，仅可在授予下载权限后下载原件。</p>
+  {% endif %}
+
+  <div class="row-actions">
+    {% if can_download %}
+    <a class="button" data-download-url href="/items/{{ item_id }}/versions/{{ version_id }}/download">下载原件</a>
+    {% endif %}
+    {% if show_history %}
+    <a class="button secondary" href="/items/{{ item_id }}/history">版本记录</a>
+    {% endif %}
+    {% if can_submit %}
+    <a class="button secondary" href="/items/{{ item_id }}/new-version?source={{ version_id }}">提交新版本</a>
+    {% endif %}
+  </div>
+
+  {% if can_unpublish %}
+  <form method="post" action="/items/{{ item_id }}/unpublish">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="danger" type="submit">下架</button>
+  </form>
+  {% endif %}
+
+  {% if can_approve %}
+  <section class="panel">
+    <h2>审批</h2>
+    <form method="post" action="/review/{{ version_id }}/approve">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">通过并发布</button>
+    </form>
+    <form method="post" action="/review/{{ version_id }}/reject">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="reason">驳回原因</label>
+      <textarea id="reason" name="reason" required></textarea>
+      <p><button class="danger" type="submit">驳回</button></p>
+    </form>
+  </section>
+  {% elif status == "pending" and own_submission %}
+  <p class="note" data-self-review>不能审批自己提交的版本。</p>
+  {% endif %}
+
+  {% if pending_versions %}
+  <section>
+    <h2>待审核版本</h2>
+    <ul class="plain">
+      {% for pending in pending_versions %}
+      <li data-pending-id="{{ pending.id }}"><a href="/items/{{ item_id }}/versions/{{ pending.id }}">版本 {{ pending.version_number }} · {{ pending.title }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</article>
+{% endblock %}

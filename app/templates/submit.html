@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}投稿 · 生产资料库{% endblock %}
+{% block content %}
+<h1>投稿</h1>
+{% if not spaces %}
+<p class="note">你没有可投稿的空间。全员培训区默认只开放查看，投稿需要管理员单独授权。</p>
+{% else %}
+<form method="post" action="/submit" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="space_id">空间</label>
+  <select id="space_id" name="space_id" required>
+    {% for space in spaces %}
+    <option value="{{ space.id }}">{{ space.name }}</option>
+    {% endfor %}
+  </select>
+  <label for="item_type">资料类型</label>
+  <select id="item_type" name="item_type" data-item-type required>
+    {% for key, label in item_types %}
+    <option value="{{ key }}">{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label for="title">标题</label>
+  <input id="title" name="title" type="text" required maxlength="200">
+  <label for="summary">简介 / 说明</label>
+  <textarea id="summary" name="summary" maxlength="4000"></textarea>
+  <label for="tags">标签</label>
+  <input id="tags" name="tags" type="text" placeholder="用逗号或空格分隔">
+  <div data-file-field>
+    <label for="file">文件</label>
+    <input id="file" name="file" type="file">
+    <p class="meta">可预览：Markdown、PDF、.docx、MP4、JPEG、PNG。三维模型和其他允许的附件只提供授权下载。不支持旧版 .doc。单文件上限 100 MB。上传失败不会产生待审版本。</p>
+  </div>
+  <div data-github-field hidden>
+    <label for="github_url">GitHub 仓库地址</label>
+    <input id="github_url" name="github_url" type="text" placeholder="https://github.com/org/repo">
+    <p class="meta">只登记链接和说明，不复制代码，也不代持 GitHub 凭据。</p>
+  </div>
+  <p><button type="submit">提交审核</button></p>
+</form>
+{% endif %}
+{% endblock %}
