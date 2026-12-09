@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}首页 · 朔原科技{% endblock %}
+{% block content %}
+<h1>可查看的空间</h1>
+<p class="meta">这里只列出你有权发现的空间。全员培训区对在职员工默认开放查看。</p>
+<div class="grid">
+  {% for space in spaces %}
+  <article class="card">
+    <a data-space-card data-space-id="{{ space.id }}" data-space-name="{{ space.name }}" href="/spaces/{{ space.id }}">
+      <strong>{{ space.name }}</strong>
+      <p class="meta">{{ kind_label(space.kind) }} · <span data-space-count="{{ space.count }}">{{ space.count }} 份已发布</span></p>
+      {% if space.description %}<p>{{ space.description }}</p>{% endif %}
+    </a>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

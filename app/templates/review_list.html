@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}待审批 · 朔原科技{% endblock %}
+{% block content %}
+<h1>待审批</h1>
+<p class="meta">只显示你拥有维护权限的空间。不能审批自己提交的版本。</p>
+<ul class="results">
+  {% for item in queue %}
+  <li data-version-id="{{ item.id }}" data-own="{{ '1' if item.own else '0' }}">
+    <a href="/items/{{ item.item_id }}/versions/{{ item.id }}">{{ item.title }}</a>
+    <div class="meta">{{ item.space_name }} · {{ item.type_label }} · 版本 {{ item.version_number }} · {{ item.submitter_name }} · {{ item.submitted_at|fmt_time }}{% if item.own %} · 自己的投稿{% endif %}</div>
+  </li>
+  {% else %}
+  <li class="meta">没有待审批的投稿。</li>
+  {% endfor %}
+</ul>
+{% endblock %}

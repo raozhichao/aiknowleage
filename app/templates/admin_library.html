@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}资料总库 · 朔原科技{% endblock %}
+{% block content %}
+<h1>资料总库</h1>
+<p class="meta">账号管理员可以查看未发布和历史条目的信息。这不自动授予原件下载或审批权。员工检索仍然只返回已发布且有权查看的条目。</p>
+<form class="filters" method="get" action="/admin/library">
+  <label>关键词
+    <input type="search" name="q" value="{{ query }}">
+  </label>
+  <button type="submit">搜索</button>
+</form>
+<ul class="results" data-results data-total="{{ items|length }}">
+  {% for item in items %}
+  <li data-item-id="{{ item.id }}" data-title="{{ item.title }}" data-status="{{ item.status }}">
+    <a href="/items/{{ item.id }}/versions/{{ item.version_id }}">{{ item.title }}</a>
+    <div class="meta">{{ item.space_name }} · {{ item.type_label }} · {{ status_label(item.status) }} · 版本 {{ item.version_number }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}空间 · 朔原科技{% endblock %}
+{% block content %}
+<h1>空间</h1>
+<form class="panel" method="post" action="/admin/spaces">
+  <h2>新建部门或项目空间</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="name">名称</label>
+  <input id="name" name="name" type="text" required>
+  <label for="kind">类型</label>
+  <select id="kind" name="kind">
+    <option value="project">项目</option>
+    <option value="department">部门</option>
+  </select>
+  <label for="description">说明</label>
+  <textarea id="description" name="description"></textarea>
+  <p><button type="submit">创建</button></p>
+</form>
+<ul class="results">
+  {% for space in spaces %}
+  <li data-space-id="{{ space.id }}" data-space-name="{{ space.name }}" data-space-kind="{{ space.kind }}">
+    <a href="/admin/spaces/{{ space.id }}">{{ space.name }}</a>
+    <div class="meta">{{ kind_label(space.kind) }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}账号 · 朔原科技{% endblock %}
+{% block content %}
+<h1>内部账号</h1>
+<p class="meta">不开放自助注册。停用后，对方下一次请求会失效，无需等待重新登录。</p>
+<form class="panel" method="post" action="/admin/users">
+  <h2>创建账号</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="username">用户名</label>
+  <input id="username" name="username" type="text" required>
+  <label for="display_name">姓名</label>
+  <input id="display_name" name="display_name" type="text" required>
+  <label for="password">初始密码</label>
+  <input id="password" name="password" type="text" required>
+  <label class="checks"><input type="checkbox" name="is_admin" value="1"> 账号管理员</label>
+  <p><button type="submit">创建</button></p>
+</form>
+<table>
+  <thead><tr><th>用户</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+    {% for account in accounts %}
+    <tr data-user-id="{{ account.id }}" data-username="{{ account.username }}" data-active="{{ account.is_active }}">
+      <td>{{ account.display_name }}<br><span class="meta">{{ account.username }}{% if account.is_admin %} · 管理员{% endif %}</span></td>
+      <td>{% if account.is_active %}有效{% else %}已停用{% endif %}</td>
+      <td>
+        <form method="post" action="/admin/users/{{ account.id }}/reset" class="row-actions">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input name="password" type="text" placeholder="新密码" required>
+          <button class="secondary" type="submit">重置密码</button>
+        </form>
+        {% if account.is_active %}
+        <form method="post" action="/admin/users/{{ account.id }}/disable">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="danger" type="submit">停用</button>
+        </form>
+        {% else %}
+        <form method="post" action="/admin/users/{{ account.id }}/enable">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="secondary" type="submit">启用</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

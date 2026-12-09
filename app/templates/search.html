@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}检索 · 朔原科技{% endblock %}
+{% block content %}
+<h1>检索已发布资料</h1>
+<p class="meta">匹配标题、简介、标签和文件名。不检索正文、图片、视频或模型内容。待审核和无权资料不会出现在结果、数量或筛选项中。</p>
+<form class="filters" method="get" action="/search">
+  <label>关键词
+    <input type="search" name="q" value="{{ query }}">
+  </label>
+  <label>空间
+    <select name="space_id">
+      <option value="">全部可查看空间</option>
+      {% for space in space_options %}
+      <option data-space-option value="{{ space.id }}" {% if space_id == space.id %}selected{% endif %}>{{ space.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>类型
+    <select name="item_type">
+      <option value="">全部类型</option>
+      {% for typ in type_options %}
+      <option data-type-option data-type-count="{{ typ.count }}" value="{{ typ.key }}" {% if item_type == typ.key %}selected{% endif %}>{{ typ.label }}（{{ typ.count }}）</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">搜索</button>
+</form>
+<p data-total="{{ total }}">共 {{ total }} 条</p>
+<ul class="results" data-results>
+  {% for item in results %}
+  <li data-item-id="{{ item.id }}" data-title="{{ item.title }}">
+    <a href="/items/{{ item.id }}">{{ item.title }}</a>
+    <div class="meta">{{ item.space_name }} · {{ item.type_label }}{% if item.filename %} · <span data-filename>{{ item.filename }}</span>{% endif %}{% if item.tags %} · {{ item.tags }}{% endif %}</div>
+    {% if item.summary %}<p>{{ item.summary }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

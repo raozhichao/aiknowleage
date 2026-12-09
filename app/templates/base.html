@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}朔原科技{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="/">
+        <span class="mark" aria-hidden="true">朔</span>
+        <span class="brand-text">
+          <span class="company">朔原科技</span>
+          <span class="product">生产资料库</span>
+        </span>
+      </a>
+      {% if user %}
+      {% set path = request.url.path %}
+      <nav class="nav" aria-label="主导航">
+        <a href="/" class="{% if path == '/' %}is-active{% endif %}">首页</a>
+        <a href="/search" class="{% if path == '/search' %}is-active{% endif %}">检索</a>
+        <a href="/submit" class="{% if path == '/submit' %}is-active{% endif %}">投稿</a>
+        <a href="/me/submissions" class="{% if path == '/me/submissions' %}is-active{% endif %}">我的投稿</a>
+        <a href="/review" class="{% if path == '/review' %}is-active{% endif %}">待审批</a>
+        {% if user.is_admin %}
+        <span class="nav-gap" aria-hidden="true"></span>
+        <a href="/admin/users" class="{% if path.startswith('/admin/users') %}is-active{% endif %}">账号</a>
+        <a href="/admin/spaces" class="{% if path.startswith('/admin/spaces') %}is-active{% endif %}">空间</a>
+        <a href="/admin/library" class="{% if path.startswith('/admin/library') %}is-active{% endif %}">资料总库</a>
+        <a href="/admin/audit" class="{% if path.startswith('/admin/audit') %}is-active{% endif %}">审计</a>
+        {% endif %}
+      </nav>
+      <form class="who" method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <span class="who-name">{{ user.display_name }}</span>
+        <button class="secondary" type="submit">退出</button>
+      </form>
+      {% else %}
+      <nav class="nav" aria-label="主导航"><a href="/login">登录</a></nav>
+      {% endif %}
+    </div>
+  </header>
+  <main class="wrap">
+    {% if msg_text %}<p class="banner" data-msg="{{ msg }}">{{ msg_text }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">朔原科技 · 企业内部使用。不提供公开链接或匿名访问。</div>
+  </footer>
+  <script src="/static/submit.js"></script>
+  <script src="/static/preview.js"></script>
+</body>
+</html>
