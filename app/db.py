@@ -93,7 +93,59 @@ CREATE INDEX IF NOT EXISTS idx_tags_tag ON version_tags(tag);
 """
 
 
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS roles (
+    id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
+    can_view INTEGER NOT NULL, can_download INTEGER NOT NULL,
+    can_submit INTEGER NOT NULL, can_maintain INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS teams (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, department TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS team_users (
+    team_id INTEGER REFERENCES teams(id), user_id INTEGER REFERENCES users(id),
+    PRIMARY KEY(team_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS team_roles (
+    team_id INTEGER REFERENCES teams(id), space_id INTEGER REFERENCES spaces(id),
+    role_id INTEGER REFERENCES roles(id), PRIMARY KEY(team_id,space_id)
+);
+CREATE TABLE IF NOT EXISTS login_failures (
+    identity_key TEXT NOT NULL, failed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), touched INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failure_time ON login_failures(failed_at);
+CREATE TABLE IF NOT EXISTS approvals (
+    version_id INTEGER REFERENCES versions(id), reviewer_id INTEGER REFERENCES users(id),
+    approved_at TEXT NOT NULL, PRIMARY KEY(version_id,reviewer_id)
+);
+CREATE TABLE IF NOT EXISTS policies (
+    space_id INTEGER PRIMARY KEY REFERENCES spaces(id), mode TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS controls (
+    version_id INTEGER PRIMARY KEY REFERENCES versions(id), digest TEXT,
+    folder TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+    effective TEXT NOT NULL DEFAULT '', archived_at TEXT
+);
+CREATE INDEX IF NOT EXISTS digest_index ON controls(digest);
+CREATE VIEW IF NOT EXISTS effective_grants AS
+SELECT space_id,user_id,MAX(can_view) AS can_view,MAX(can_download) AS can_download,
+       MAX(can_submit) AS can_submit,MAX(can_maintain) AS can_maintain
+FROM (
+    SELECT * FROM grants
+    UNION ALL
+    SELECT t.space_id,m.user_id,r.can_view,r.can_download,r.can_submit,r.can_maintain
+    FROM team_roles t JOIN team_users m ON t.team_id=m.team_id JOIN roles r ON r.id=t.role_id
+) rights_union GROUP BY space_id,user_id;
+"""
+
+
 def connect(path: Path) -> sqlite3.Connection:
+    if isinstance(path, str) and path.startswith(("postgres://", "postgresql://")):
+        from app.postgres import Database
+        return Database(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -105,7 +157,8 @@ def connect(path: Path) -> sqlite3.Connection:
 def init_db(path: Path) -> None:
     conn = connect(path)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        if isinstance(conn, sqlite3.Connection):
+            conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
     finally:
         conn.close()
@@ -113,6 +166,9 @@ def init_db(path: Path) -> None:
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[None]:
+    if conn.in_transaction:
+        yield
+        return
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield

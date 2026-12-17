@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import re
-import sqlite3
+from app.files import verify_file, scan_upload
+from app import control
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app.auditlog import purge_audit, query_audit, write_audit
+from app.auditlog import format_utc, purge_audit, query_audit, write_audit
 from app.db import transaction
 from app.labels import ITEM_TYPE_LABEL
 from app.permissions import (
@@ -50,7 +51,9 @@ def fetch_grant_row(conn, space_id: int, user_id: int):
 
 
 def _grant(conn, space_id: int, user_id: int):
-    return grant_from_row(fetch_grant_row(conn, space_id, user_id))
+    return grant_from_row(conn.execute(
+        "SELECT * FROM effective_grants WHERE space_id=? AND user_id=?", (space_id, user_id)
+    ).fetchone())
 
 
 def _user(conn, user_id: int) -> User | None:
@@ -73,6 +76,9 @@ def _space_row(conn, space_id: int):
 
 
 def _password_ok(password: str) -> None:
+    import os
+    if os.getenv("KB_PRODUCTION") == "1" and len(password) < 14:
+        raise AppError(400, "生产环境密码至少为 14 个字符")
     if not isinstance(password, str) or len(password) < 8 or len(password) > 200:
         raise AppError(400, "密码长度需为 8 到 200 个字符")
 
@@ -143,8 +149,14 @@ def _store_bytes(settings: Settings, data: bytes, extension: str) -> str:
     name = f"{uuid.uuid4().hex}{extension}"
     target = settings.files_dir / name
     partial = target.with_name(name + ".part")
-    partial.write_bytes(data)
-    partial.replace(target)
+    try:
+        partial.write_bytes(data)
+        scan_upload(partial)
+        partial.replace(target)
+    except UploadRejected as exc:
+        raise AppError(400, exc.message) from exc
+    finally:
+        partial.unlink(missing_ok=True)
     return name
 
 
@@ -207,11 +219,11 @@ def ensure_training_space(conn, now: datetime) -> int:
         cursor = conn.execute(
             """
             INSERT INTO spaces (name, kind, description, created_at)
-            VALUES (?, 'training', ?, ?)
+            VALUES (?, 'training', ?, ?) RETURNING id
             """,
             ("全员培训区", "全体在职员工可查看已发布内容。下载、投稿和审批需要单独授权。", format_utc(now)),
         )
-        return int(cursor.lastrowid)
+        return int(cursor.fetchone()["id"])
 
 
 def create_user(conn, settings: Settings, *, actor: User | None, username: str, display_name: str, password: str, is_admin: bool, now: datetime) -> User:
@@ -228,11 +240,11 @@ def create_user(conn, settings: Settings, *, actor: User | None, username: str, 
         cursor = conn.execute(
             """
             INSERT INTO users (username, display_name, password_hash, is_admin, is_active, credential_version, created_at)
-            VALUES (?, ?, ?, ?, 1, 1, ?)
+            VALUES (?, ?, ?, ?, 1, 1, ?) RETURNING id
             """,
             (username, display_name, hash_password(password, settings.password_iterations), 1 if is_admin else 0, format_utc(now)),
         )
-        user_id = int(cursor.lastrowid)
+        user_id = int(cursor.fetchone()["id"])
     user = _user(conn, user_id)
     if user is None:
         raise AppError(500, "创建账号失败")
@@ -319,10 +331,10 @@ def create_space(conn, actor: User, *, name: str, kind: str, description: str, n
         raise AppError(400, "已有同名空间")
     with transaction(conn):
         cursor = conn.execute(
-            "INSERT INTO spaces (name, kind, description, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO spaces (name, kind, description, created_at) VALUES (?, ?, ?, ?) RETURNING id",
             (name, kind, description, format_utc(now)),
         )
-        return int(cursor.lastrowid)
+        return int(cursor.fetchone()["id"])
 
 
 def upsert_grant(conn, actor: User, space_id: int, user_id: int, *, can_view: bool, can_download: bool, can_submit: bool, can_maintain: bool, now: datetime) -> None:
@@ -332,6 +344,8 @@ def upsert_grant(conn, actor: User, space_id: int, user_id: int, *, can_view: bo
     target = _require_user_row(conn, user_id)
     if not target["is_active"]:
         raise AppError(400, "不能给已停用账号授权")
+    if target["is_admin"]:
+        raise AppError(400, "管理员默认拥有全部空间权限")
     if space["kind"] != "training" and can_download and not can_view:
         can_view = True
     if not any((can_view, can_download, can_submit, can_maintain)):
@@ -444,6 +458,9 @@ def submit_new_item(
     filename: str | None,
     github_url: str | None,
     now: datetime,
+    folder: str = "",
+    reason: str = "",
+    effective: str = "",
 ) -> tuple[int, int]:
     from app.auditlog import format_utc
 
@@ -470,17 +487,17 @@ def submit_new_item(
             item_cursor = conn.execute(
                 """
                 INSERT INTO items (space_id, item_type, created_by, created_at, current_version_id)
-                VALUES (?, ?, ?, ?, NULL)
+                VALUES (?, ?, ?, ?, NULL) RETURNING id
                 """,
                 (space["id"], item_type, actor.id, stamp),
             )
-            item_id = int(item_cursor.lastrowid)
+            item_id = int(item_cursor.fetchone()["id"])
             version_cursor = conn.execute(
                 """
                 INSERT INTO versions (
                     item_id, version_number, title, summary, status, submitter_id, submitted_at,
                     filename, storage_path, byte_size, github_url
-                ) VALUES (?, 1, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, 1, ?, ?, 'pending', ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     item_id,
@@ -494,8 +511,9 @@ def submit_new_item(
                     payload["github_url"],
                 ),
             )
-            version_id = int(version_cursor.lastrowid)
+            version_id = int(version_cursor.fetchone()["id"])
             _replace_tags(conn, version_id, tags)
+            control.record(conn, actor, version_id, item_id, folder, reason, effective, file_bytes, now)
     except Exception:
         _delete_stored(settings, payload["storage_path"])
         raise
@@ -516,6 +534,9 @@ def submit_version(
     github_url: str | None,
     source_version_id: int | None,
     now: datetime,
+    folder: str = "",
+    reason: str = "",
+    effective: str = "",
 ) -> tuple[int, int]:
     from app.auditlog import format_utc
 
@@ -553,6 +574,8 @@ def submit_version(
         path = _stored_file(settings, source["storage_path"])
         if not path.is_file():
             raise AppError(400, f"请上传文件。未创建待审版本。{keep_note}".strip())
+        if not verify_file(conn, source["id"], path):
+            raise AppError(409, "原件校验失败")
         file_bytes = path.read_bytes()
         filename = filename or source["filename"]
     title = _title(title)
@@ -578,7 +601,7 @@ def submit_version(
                 INSERT INTO versions (
                     item_id, version_number, title, summary, status, submitter_id, submitted_at,
                     filename, storage_path, byte_size, github_url
-                ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (
                     item_id,
@@ -593,8 +616,9 @@ def submit_version(
                     payload["github_url"],
                 ),
             )
-            version_id = int(version_cursor.lastrowid)
+            version_id = int(version_cursor.fetchone()["id"])
             _replace_tags(conn, version_id, tags)
+            control.record(conn, actor, version_id, item_id, folder, reason, effective, file_bytes, now)
     except Exception:
         _delete_stored(settings, payload["storage_path"])
         raise
@@ -622,19 +646,22 @@ def _deny_review(conn, actor: User, row, now: datetime, action: str) -> None:
     raise AppError(403, "无权审批该空间的投稿")
 
 
-def approve_version(conn, actor: User, version_id: int, now: datetime) -> None:
+def approve_version(conn, actor: User, version_id: int, now: datetime) -> bool:
     from app.auditlog import format_utc
 
     row = _version_context(conn, version_id)
     if row is None:
         raise AppError(404, "未找到或无权查看")
     grant = _grant(conn, row["space_id"], actor.id)
-    if not can_approve(actor, grant, row["submitter_id"]):
+    mode = control.policy(conn, row["space_id"])
+    if not (mode == "admin" and actor.is_admin and actor.is_active) and not can_approve(actor, grant, row["submitter_id"]):
         _deny_review(conn, actor, row, now, "approve")
     if row["status"] != "pending":
         raise AppError(409, "该版本已不在待审核状态")
     stamp = format_utc(now)
     with transaction(conn):
+        if not control.review(conn, actor, row, mode, now):
+            return False
         replaced = conn.execute(
             "SELECT id FROM versions WHERE item_id = ? AND status = 'published'",
             (row["item_id"],),
@@ -672,6 +699,8 @@ def approve_version(conn, actor: User, version_id: int, now: datetime) -> None:
                 "replaced_version_id": int(replaced["id"]) if replaced else None,
             },
         )
+
+    return True
 
 
 def reject_version(conn, actor: User, version_id: int, reason: str, now: datetime) -> None:
@@ -751,6 +780,7 @@ def unpublish_item(conn, actor: User, item_id: int, now: datetime) -> int:
             )
         raise AppError(403, "没有该空间的维护权限，不能下架")
     with transaction(conn):
+        conn.execute("UPDATE controls SET archived_at=? WHERE version_id=?", (format_utc(now), row["id"]))
         cursor = conn.execute(
             "UPDATE versions SET status = 'unpublished' WHERE id = ? AND status = 'published'",
             (row["id"],),
@@ -837,7 +867,7 @@ def _type_options(conn, space_ids: list[int], space_id: int | None) -> list[dict
     ]
 
 
-def search_published(conn, user: User, *, query: str, space_id: int | None, item_type: str | None) -> dict:
+def search_published(conn, user: User, *, query: str, space_id: int | None, item_type: str | None, page: int = 1) -> dict:
     spaces = visible_spaces(conn, user)
     visible_ids = [row["id"] for row in spaces]
     space_options = [{"id": row["id"], "name": row["name"]} for row in spaces]
@@ -873,7 +903,8 @@ def search_published(conn, user: User, *, query: str, space_id: int | None, item
         pattern = contains_pattern(query)
         where.append(
             """(
-                v.title LIKE ? ESCAPE '\\'
+                ('KB-' || CAST(i.id AS TEXT)) LIKE ? ESCAPE '\\'
+                OR v.title LIKE ? ESCAPE '\\'
                 OR v.summary LIKE ? ESCAPE '\\'
                 OR IFNULL(v.filename, '') LIKE ? ESCAPE '\\'
                 OR EXISTS (
@@ -882,7 +913,7 @@ def search_published(conn, user: User, *, query: str, space_id: int | None, item
                 )
             )"""
         )
-        args.extend([pattern, pattern, pattern, pattern])
+        args.extend([pattern] * 5)
     where_sql = " AND ".join(where)
     total = conn.execute(
         f"""
@@ -904,9 +935,9 @@ def search_published(conn, user: User, *, query: str, space_id: int | None, item
         JOIN spaces s ON s.id = i.space_id
         WHERE {where_sql}
         ORDER BY COALESCE(v.reviewed_at, v.submitted_at) DESC, i.id DESC
-        LIMIT 50
+        LIMIT 50 OFFSET ?
         """,
-        args,
+        [*args, (page - 1) * 50],
     ).fetchall()
     results = []
     for row in rows:
@@ -944,7 +975,8 @@ def space_catalog(conn, user: User, space_id: int) -> dict:
         raise AppError(404, "未找到或无权查看")
     items = conn.execute(
         """
-        SELECT i.id AS item_id, i.item_type, v.title, v.summary, v.filename, v.id AS version_id
+        SELECT i.id AS item_id, i.item_type, v.title, v.summary, v.filename, v.id AS version_id,
+               (SELECT folder FROM controls WHERE version_id=v.id) AS folder
         FROM items i
         JOIN versions v ON v.id = i.current_version_id AND v.status = 'published'
         WHERE i.space_id = ?
@@ -956,6 +988,7 @@ def space_catalog(conn, user: User, space_id: int) -> dict:
         "space": {"id": row["id"], "name": row["name"], "kind": row["kind"], "description": row["description"]},
         "items": [
             {
+                "folder": item["folder"] or "",
                 "id": item["item_id"],
                 "title": item["title"],
                 "summary": item["summary"],
@@ -999,7 +1032,7 @@ def _select_version(conn, user: User, item_id: int, version_id: int | None):
         merged = _version_context(conn, current["id"])
         if can_read_version(user, space, grant, merged, is_current_published=True):
             return item, space, grant, merged
-    if user.is_admin or can_maintain(user, grant):
+    if can_maintain(user, grant):
         if versions:
             return item, space, grant, _version_context(conn, versions[-1]["id"])
     own = [
@@ -1051,7 +1084,7 @@ def item_page(conn, settings: Settings, user: User, item_id: int, version_id: in
         reviewer = conn.execute("SELECT display_name FROM users WHERE id = ?", (row["reviewer_id"],)).fetchone()
     current = _is_current(row)
     pending = []
-    if user.is_admin or can_maintain(user, grant):
+    if can_maintain(user, grant):
         pending_rows = conn.execute(
             """
             SELECT id, title, version_number FROM versions
@@ -1061,7 +1094,10 @@ def item_page(conn, settings: Settings, user: User, item_id: int, version_id: in
             (item_id,),
         ).fetchall()
         pending = [{"id": item["id"], "title": item["title"], "version_number": item["version_number"]} for item in pending_rows]
-    preview = _preview_state(settings, row)
+    if row["storage_path"] and not verify_file(conn, row["id"], _stored_file(settings, row["storage_path"])):
+        preview = {"preview_mode": "error", "preview_error": "预览失败。原件完整性异常。系统未因此授予原件下载权限。"}
+    else:
+        preview = _preview_state(settings, row)
     return {
         "item_id": item_id,
         "version_id": row["id"],
@@ -1083,9 +1119,10 @@ def item_page(conn, settings: Settings, user: User, item_id: int, version_id: in
         "reject_reason": row["reject_reason"] or "",
         "can_download": bool(row["storage_path"]) and can_download_version(user, space, grant, row, is_current_published=current),
         "can_unpublish": bool(current and can_maintain(user, grant)),
-        "can_approve": bool(row["status"] == "pending" and can_approve(user, grant, row["submitter_id"])),
+        **control.details(conn, user, row, can_maintain(user, grant)),
+        "can_approve": row["status"] == "pending" and (can_approve(user, grant, row["submitter_id"]) or (control.policy(conn, space.id) == "admin" and user.is_admin)),
         "can_submit": can_submit(user, grant),
-        "show_history": bool(user.is_admin or can_maintain(user, grant)),
+        "show_history": can_maintain(user, grant),
         "is_current": current,
         "own_submission": row["submitter_id"] == user.id,
         "pending_versions": pending,
@@ -1105,7 +1142,7 @@ def version_history(conn, user: User, item_id: int) -> dict:
     if item is None:
         raise AppError(404, "未找到或无权查看")
     grant = _grant(conn, item["space_id"], user.id)
-    if not (user.is_admin or can_maintain(user, grant)):
+    if not can_maintain(user, grant):
         raise AppError(404, "未找到或无权查看")
     rows = conn.execute(
         """
@@ -1172,6 +1209,8 @@ def my_submissions(conn, user: User) -> list[dict]:
 
 
 def review_queue(conn, user: User) -> list[dict]:
+    if not user.is_active:
+        return []
     rows = conn.execute(
         """
         SELECT v.id, v.title, v.version_number, v.submitted_at, v.item_id,
@@ -1179,12 +1218,12 @@ def review_queue(conn, user: User) -> list[dict]:
         FROM versions v
         JOIN items i ON i.id = v.item_id
         JOIN spaces s ON s.id = i.space_id
-        JOIN grants g ON g.space_id = i.space_id AND g.user_id = ? AND g.can_maintain = 1
+        LEFT JOIN effective_grants g ON g.space_id = i.space_id AND g.user_id = :user_id
         JOIN users u ON u.id = v.submitter_id
-        WHERE v.status = 'pending'
+        WHERE v.status = 'pending' AND (:is_admin OR g.can_maintain = 1)
         ORDER BY v.submitted_at, v.id
         """,
-        (user.id,),
+        {"user_id": user.id, "is_admin": user.is_admin},
     ).fetchall()
     return [
         {
@@ -1204,14 +1243,17 @@ def review_queue(conn, user: User) -> list[dict]:
 
 
 def submit_spaces(conn, user: User) -> list[dict]:
+    if not user.is_active:
+        return []
     rows = conn.execute(
         """
         SELECT s.id, s.name, s.kind
         FROM spaces s
-        JOIN grants g ON g.space_id = s.id AND g.user_id = ? AND g.can_submit = 1
+        LEFT JOIN effective_grants g ON g.space_id = s.id AND g.user_id = :user_id
+        WHERE :is_admin OR g.can_submit = 1
         ORDER BY s.name
         """,
-        (user.id,),
+        {"user_id": user.id, "is_admin": user.is_admin},
     ).fetchall()
     return [{"id": row["id"], "name": row["name"], "kind": row["kind"]} for row in rows]
 
@@ -1226,6 +1268,8 @@ def prepare_preview(conn, settings: Settings, user: User, item_id: int, version_
         raise AppError(404, "未找到或无权查看")
     if row["item_type"] in DOWNLOAD_ONLY_TYPES or row["item_type"] == "github":
         raise AppError(404, "此类型不提供在线预览")
+    if row["storage_path"] and not verify_file(conn, version_id, _stored_file(settings, row["storage_path"])):
+        raise AppError(422, "预览失败，文件完整性校验失败")
     state = _preview_state(settings, row)
     if state["preview_mode"] == "error":
         raise AppError(422, "预览失败。系统未因此授予原件下载权限。")
@@ -1268,6 +1312,8 @@ def prepare_download(conn, settings: Settings, user: User, item_id: int, version
     path = _stored_file(settings, row["storage_path"])
     if not path.is_file():
         raise AppError(404, "未找到或无权查看")
+    if not verify_file(conn, version_id, path):
+        raise AppError(409, "文件完整性校验失败")
     ext = Path(row["filename"] or "").suffix.lower()
     with transaction(conn):
         write_audit(
@@ -1358,13 +1404,13 @@ def space_admin(conn, actor: User, space_id: int) -> dict:
                g.can_view, g.can_download, g.can_submit, g.can_maintain
         FROM grants g
         JOIN users u ON u.id = g.user_id
-        WHERE g.space_id = ?
+        WHERE g.space_id = ? AND u.is_admin = 0
         ORDER BY u.username
         """,
         (space_id,),
     ).fetchall()
     users = conn.execute(
-        "SELECT id, username, display_name, is_active FROM users WHERE is_active = 1 ORDER BY username"
+        "SELECT id, username, display_name FROM users WHERE is_active = 1 AND is_admin = 0 ORDER BY username"
     ).fetchall()
     return {"space": space, "members": members, "users": users}
 
@@ -1374,6 +1420,7 @@ def audit_page(conn, user: User, *, now: datetime, retention_days: int, item_id:
         raise AppError(403, "仅账号管理员可以查询审计日志")
     purge_audit(conn, now=now, retention_days=retention_days)
     if action not in {
+        "submit", "first_review", "organization", "policy", "login",
         "download_original",
         "approve",
         "reject",

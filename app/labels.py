@@ -22,6 +22,8 @@ STATUS_LABEL = {
 }
 
 ACTION_LABEL = {
+    "submit": "投稿", "first_review": "初审通过", "login": "登录",
+    "organization": "用户组权限", "policy": "审批配置",
     "download_original": "下载原件",
     "approve": "审批通过",
     "reject": "审批驳回",
@@ -45,6 +47,7 @@ RESULT_LABEL = {
 }
 
 MSG = {
+    "first": "初审通过，等待另一位审核人复核。",
     "submitted": "已提交，等待审核。审核通过前，其他员工搜不到这份资料。",
     "approved": "已发布。有查看权的员工现在可以检索到该资料。",
     "rejected": "已驳回。",

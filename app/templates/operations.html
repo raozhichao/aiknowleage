@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}组织与运行 · 朔原科技{% endblock %}
+{% macro fields(action) %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% macro team_select() %}
+<label>用户组<select name="team" required>{% for t in teams %}<option value="{{ t.id }}">{{ t.department }} / {{ t.name }}</option>{% endfor %}</select></label>
+{% endmacro %}
+{% block content %}
+<h1>组织与运行</h1>
+<p class="panel">{{ engine }} · 原件 {{ files }} 份 · 存储剩余 {{ free }} GB · 审计保留 {{ retention }} 天 · {{ '已配置安全扫描器' if scanner else '未配置安全扫描器' }}</p>
+<p class="meta">最近自动备份 · {{ last_backup }} · <a href="/ready">检查数据库与存储</a></p>
+<h2>部门与权限</h2>
+<p class="meta">成员拥有各组角色和个人授权的全部权限。同组在同一空间重新授权会替换原角色。</p>
+<div class="grid">
+<form class="panel" method="post">{{ fields('team') }}
+<label>部门<input name="department" required maxlength="80"></label>
+<label>用户组名称<input name="name" required maxlength="80"></label>
+<button>创建用户组</button></form>
+<form class="panel" method="post">{{ fields('role') }}
+<label>角色名称<input name="name" required maxlength="80"></label>
+<div class="checks"><label><input type="checkbox" checked disabled>查看</label>
+<input type="hidden" name="rights" value="view">
+{% for key,label in [('download','下载'),('submit','投稿'),('maintain','维护')] %}
+<label><input type="checkbox" name="rights" value="{{ key }}">{{ label }}</label>{% endfor %}</div>
+<button>创建角色</button></form>
+{% if teams and accounts %}
+<form class="panel" method="post">{{ fields('join') }}{{ team_select() }}
+<label>账号<select name="account">{% for a in accounts %}<option value="{{ a.id }}">{{ a.username }}</option>{% endfor %}</select></label>
+<button>加入用户组</button></form>{% endif %}
+{% if teams and roles %}
+<form method="post" class="panel">{{ fields('assign') }}{{ team_select() }}
+<label>空间<select name="space">{% for s in spaces %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+<label>角色<select name="role">{% for r in roles %}<option value="{{ r.id }}">{{ r.name }} · 查看{{ ' 下载' if r.can_download }}{{ ' 投稿' if r.can_submit }}{{ ' 维护' if r.can_maintain }}</option>{% endfor %}</select></label>
+<button>保存组权限</button></form>{% endif %}
+</div>
+<h2>组成员与授权</h2>
+{% for m in members %}
+<form method="post" class="row-actions">{{ fields('leave') }}
+<input type="hidden" name="account" value="{{ m.user_id }}"><input type="hidden" name="team" value="{{ m.team_id }}">
+{{ m.name }} · {{ m.username }} <button class="secondary">移出用户组</button></form>{% endfor %}
+{% for m in assignments %}
+<form method="post" class="row-actions">{{ fields('revoke') }}
+<input type="hidden" name="space" value="{{ m.space_id }}"><input type="hidden" name="team" value="{{ m.team_id }}">
+{{ m.name }} · {{ m.space }} · {{ m.role }} <button class="secondary">撤销组权限</button></form>{% endfor %}
+{% endblock %}

@@ -1,0 +1,50 @@
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: materials
+      POSTGRES_USER: materials
+      POSTGRES_PASSWORD_FILE: /run/db.txt
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - /mnt/d/Komodo/materials-live/private/db.txt:/run/db.txt:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "materials", "-d", "materials"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  web:
+    image: shuoyuan-materials:20261217
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18446:8443"
+    volumes:
+      - originals:/store
+      - /mnt/d/Komodo/materials-live/private:/run/kb:ro
+      - /mnt/d/Komodo/materials-live/scan:/scan
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://localhost:8443/ready',context=ssl.create_default_context(cafile='/run/kb/cert.pem'),timeout=6)"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+  backup:
+    image: shuoyuan-materials:20261217
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      KB_BACKUP_WORKER: "1"
+    depends_on:
+      web:
+        condition: service_healthy
+    volumes:
+      - originals:/store
+      - /mnt/d/Komodo/materials-live/private:/run/kb:ro
+      - /mnt/d/Komodo/materials-live/backups:/backups
+volumes:
+  originals:
+  pgdata:

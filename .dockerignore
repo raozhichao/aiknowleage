@@ -1,0 +1,17 @@
+**
+!requirements.txt
+!wheels/
+!wheels/*.whl
+!app/
+!app/*.py
+!app/templates/
+!app/templates/*.html
+!app/static/
+!app/static/*.css
+!app/static/*.js
+app/seed.py
+app/samples.py
+app/runtime.py
+app/localdb.py
+app/fixtures/
+app/__pycache__/

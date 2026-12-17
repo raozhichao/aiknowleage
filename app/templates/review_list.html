@@ -2,7 +2,7 @@
 {% block title %}待审批 · 朔原科技{% endblock %}
 {% block content %}
 <h1>待审批</h1>
-<p class="meta">只显示你拥有维护权限的空间。不能审批自己提交的版本。</p>
+<p class="meta">审批流程由各空间单独设置。</p>
 <ul class="results">
   {% for item in queue %}
   <li data-version-id="{{ item.id }}" data-own="{{ '1' if item.own else '0' }}">

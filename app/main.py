@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from app.db import init_db, locked_connection
 from app.services import ensure_training_space
 from app.settings import Settings
 from app.web import install
+from app.files import baseline
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -24,6 +26,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.template_dir = Path(__file__).resolve().parent / "templates"
     app.state.static_dir = Path(__file__).resolve().parent / "static"
     with locked_connection(settings.db_path, app.state.db_lock) as conn:
+        if os.getenv("KB_PRODUCTION") == "1":
+            from app.security import verify_password
+            from app.bootstrap import initialize, demo_password
+            initialize(conn, settings, app.state.now())
+            for row in conn.execute("SELECT password_hash FROM users WHERE is_active=1").fetchall():
+                if demo_password(row["password_hash"]):
+                    raise RuntimeError("Disable or reset active demo credentials before production")
+        baseline(conn, settings.files_dir)
         ensure_training_space(conn, app.state.now())
         purge_audit(conn, now=app.state.now(), retention_days=settings.audit_retention_days)
     install(app)

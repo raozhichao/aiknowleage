@@ -58,20 +58,22 @@ def can_view_space(user: User, space: Space, grant: Grant | None) -> bool:
 
 
 def can_download_space(user: User, space: Space, grant: Grant | None) -> bool:
-    """Download is never implied by admin, training membership, or view."""
+    """Admins can download in every space. Other users also need a download grant."""
     if not user.is_active:
         return False
+    if user.is_admin:
+        return True
     if not (grant and grant.can_download):
         return False
     return can_view_space(user, space, grant)
 
 
 def can_submit(user: User, grant: Grant | None) -> bool:
-    return bool(user.is_active and grant and grant.can_submit)
+    return bool(user.is_active and (user.is_admin or (grant and grant.can_submit)))
 
 
 def can_maintain(user: User, grant: Grant | None) -> bool:
-    return bool(user.is_active and grant and grant.can_maintain)
+    return bool(user.is_active and (user.is_admin or (grant and grant.can_maintain)))
 
 
 def can_approve(user: User, grant: Grant | None, submitter_id: int) -> bool:
@@ -84,8 +86,8 @@ def can_read_version(user: User, space: Space, grant: Grant | None, version, *, 
     """Who may see this version's metadata and preview.
 
     Ordinary employees only see the current published version in a space they can view.
-    Account admins can read unpublished and historical versions, but that does not grant download.
-    Maintainers can read versions in their space. Submitters can read their own pending and rejected versions.
+    Admins and space maintainers can read every version in the spaces they maintain.
+    Submitters can read their own pending and rejected versions.
     """
     if not user.is_active:
         return False
@@ -95,7 +97,7 @@ def can_read_version(user: User, space: Space, grant: Grant | None, version, *, 
         if can_view_space(user, space, grant):
             return True
         return own
-    if user.is_admin or can_maintain(user, grant):
+    if can_maintain(user, grant):
         return True
     if own and status in {"pending", "rejected"}:
         return True
@@ -105,16 +107,15 @@ def can_read_version(user: User, space: Space, grant: Grant | None, version, *, 
 def can_download_version(user: User, space: Space, grant: Grant | None, version, *, is_current_published: bool) -> bool:
     """Original-file download. Preview never satisfies this check.
 
-    Current published originals require a download grant.
-    Historical originals require a download grant plus maintainer or admin.
-    Unpublished, pending, and rejected versions are not served from the download endpoint.
+    Current published originals require space download permission.
+    Historical originals also require space maintenance permission.
     """
     if not can_download_space(user, space, grant):
         return False
     status = version["status"]
     if status == "published" and is_current_published:
         return True
-    if status == "historical" and (user.is_admin or can_maintain(user, grant)):
+    if status == "historical" and can_maintain(user, grant):
         return True
     return False
 

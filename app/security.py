@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 
-from itsdangerous import BadSignature, URLSafeSerializer
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from app.settings import Settings
 
@@ -52,8 +52,8 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def serializer(settings: Settings) -> URLSafeSerializer:
-    return URLSafeSerializer(settings.secret_key, salt="kb-session-v1")
+def serializer(settings: Settings) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(settings.secret_key, salt="kb-session-v1")
 
 
 def new_csrf() -> str:
@@ -66,7 +66,7 @@ def dump_session(settings: Settings, payload: dict) -> str:
 
 def load_session(settings: Settings, token: str) -> dict | None:
     try:
-        data = serializer(settings).loads(token)
+        data = serializer(settings).loads(token, max_age=settings.session_seconds)
     except BadSignature:
         return None
     if not isinstance(data, dict):

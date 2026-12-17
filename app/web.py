@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import json
+import hashlib
+from urllib.parse import urlencode
 from datetime import datetime
+from app.auditlog import write_audit
+from app.files import verify_file
+from app.control import policy
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, FastAPI, File, Form, Request, UploadFile
@@ -165,7 +170,7 @@ def detail_text(action: str, detail: dict) -> str:
         return f"用户 #{detail.get('user_id')}"
     if action == "download_original":
         return f"条目 #{detail.get('item_id')} · 版本 #{detail.get('version_id')}"
-    return ""
+    return detail.get("reason", "")
 
 
 def present_audit(rows) -> list[dict]:
@@ -220,22 +225,42 @@ def login_submit(
 ):
     ensure_csrf(request, csrf_token)
     with db(request) as conn:
+        now = current_time(request)
+        stamp = int(now.timestamp())
+        identity = hashlib.sha256(username.strip().lower().encode()).hexdigest()
+        conn.execute("DELETE FROM login_failures WHERE failed_at <= ?", (stamp - 900,))
+        count = conn.execute("SELECT COUNT(*) AS n FROM login_failures WHERE identity_key=?", (identity,)).fetchone()
+        if count["n"] >= 5:
+            return render(request, "login.html", {"error": "登录失败次数过多，请稍后重试"}, status=429)
         row = conn.execute(
             "SELECT * FROM users WHERE username = ?",
             (username.strip().lower(),),
         ).fetchone()
+        allowed = row and row["is_active"] and verify_password(password, row["password_hash"])
+        if not allowed:
+            conn.execute("INSERT INTO login_failures VALUES (?,?)", (identity, stamp))
+        else:
+            conn.execute("DELETE FROM login_failures WHERE identity_key=?", (identity,))
+        write_audit(conn, actor_id=row["id"] if row else None, now=now, action="login",
+                    object_type="user", object_id=str(row["id"]) if row else "unknown",
+                    result="success" if allowed else "denied")
         if row is not None and not row["is_active"]:
             return render(request, "login.html", {"error": "账号已停用"}, status=401)
-        if row is None or not verify_password(password, row["password_hash"]):
+        if not allowed:
             return render(request, "login.html", {"error": "账号或密码错误"}, status=401)
         user = user_from_row(row)
-    start_session(request, user)
+        start_session(request, user)
+        conn.execute("DELETE FROM sessions WHERE touched<?", (stamp - 1800,))
+        conn.execute("INSERT INTO sessions VALUES (?,?,?)",
+                     (hashlib.sha256(request.state.csrf.encode()).hexdigest(), user.id, stamp))
     return RedirectResponse("/", status_code=303)
 
 
 @router.post("/logout")
 def logout(request: Request, csrf_token: str = Form("")):
     ensure_csrf(request, csrf_token)
+    with db(request) as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash=?", (hashlib.sha256(csrf_token.encode()).hexdigest(),))
     request.state.clear_session = True
     request.state.set_session = None
     request.state.issue_anon = False
@@ -251,16 +276,20 @@ def home(request: Request):
 
 
 @router.get("/search")
-def search(request: Request, q: str = "", space_id: str = "", item_type: str = ""):
+def search(request: Request, q: str = "", space_id: str = "", item_type: str = "", page: int = 1):
+    page = max(1, min(page, 10000000))
     with db(request) as conn:
         user = require_user(request, conn)
         result = search_published(
             conn,
             user,
-            query=q,
+            query=q, page=page,
             space_id=parse_int(space_id),
             item_type=item_type or None,
         )
+    result["page"] = page
+    result["previous"] = request.url.path + "?" + str(urlencode(dict(request.query_params, page=page-1)))
+    result["following"] = request.url.path + "?" + str(urlencode(dict(request.query_params, page=page+1)))
     return render(request, "search.html", result)
 
 
@@ -269,7 +298,13 @@ def space_page(request: Request, space_id: int):
     with db(request) as conn:
         user = require_user(request, conn)
         payload = space_catalog(conn, user, space_id)
-    return render(request, "space.html", payload)
+    tree = {}
+    for item in payload["items"]:
+        node = tree
+        for part in filter(None, item["folder"].split("/")):
+            node = node.setdefault(part, {})
+        node.setdefault("", []).append(item)
+    return render(request, "space.html", {**payload, "tree": tree})
 
 
 @router.get("/items/{item_id}")
@@ -364,6 +399,9 @@ def submit_post(
     summary: str = Form(""),
     tags: str = Form(""),
     github_url: str = Form(""),
+    folder: str = Form(""),
+    reason: str = Form(""),
+    effective: str = Form(""),
     file: UploadFile | None = File(None),
 ):
     ensure_csrf(request, csrf_token)
@@ -379,6 +417,7 @@ def submit_post(
             title=title,
             summary=summary,
             tags_raw=tags,
+            folder=folder, reason=reason, effective=effective,
             file_bytes=file_bytes,
             filename=filename,
             github_url=github_url,
@@ -408,6 +447,9 @@ def new_version_post(
     tags: str = Form(""),
     github_url: str = Form(""),
     source_version_id: str = Form(""),
+    folder: str = Form(""),
+    reason: str = Form(""),
+    effective: str = Form(""),
     file: UploadFile | None = File(None),
 ):
     ensure_csrf(request, csrf_token)
@@ -422,6 +464,7 @@ def new_version_post(
             title=title,
             summary=summary,
             tags_raw=tags,
+            folder=folder, reason=reason, effective=effective,
             file_bytes=file_bytes,
             filename=filename,
             github_url=github_url,
@@ -453,7 +496,14 @@ def approve(request: Request, version_id: int, csrf_token: str = Form("")):
     with db(request) as conn:
         user = require_user(request, conn)
         row = conn.execute("SELECT item_id FROM versions WHERE id = ?", (version_id,)).fetchone()
-        approve_version(conn, user, version_id, current_time(request))
+        original = conn.execute("SELECT storage_path FROM versions WHERE id=?", (version_id,)).fetchone()
+        if original and original["storage_path"]:
+            path = request.app.state.settings.files_dir / original["storage_path"]
+            if not verify_file(conn, version_id, path):
+                raise AppError(409, "原件校验失败，无法发布")
+        published = approve_version(conn, user, version_id, current_time(request))
+        if not published:
+            return RedirectResponse("/review?msg=first", status_code=303)
     item_id = row["item_id"] if row else 0
     return RedirectResponse(f"/items/{item_id}/versions/{version_id}?msg=approved", status_code=303)
 
@@ -579,6 +629,7 @@ def admin_space_page(request: Request, space_id: int):
     with db(request) as conn:
         actor = require_user(request, conn)
         payload = space_admin(conn, actor, space_id)
+        payload["mode"] = policy(conn, space_id)
     return render(request, "admin_space.html", payload)
 
 
@@ -706,6 +757,15 @@ def install_middleware(app: FastAPI) -> None:
             request.state.session_version = version
             with locked_connection(settings.db_path, request.app.state.db_lock) as conn:
                 user = reload_session_user(conn, user_id, version)
+                stamp = int(current_time(request).timestamp())
+                key = hashlib.sha256((request.state.csrf or "").encode()).hexdigest()
+                session = conn.execute(
+                    "SELECT touched FROM sessions WHERE token_hash=? AND user_id=?", (key, user_id)
+                ).fetchone()
+                if session is None or stamp - session["touched"] > 1800:
+                    user = None
+                elif stamp - session["touched"] >= 60:
+                    conn.execute("UPDATE sessions SET touched=? WHERE token_hash=?", (stamp, key))
             if user is None:
                 request.state.session_revoked = True
                 request.state.user = None
@@ -717,6 +777,12 @@ def install_middleware(app: FastAPI) -> None:
         if not request.state.csrf:
             request.state.csrf = new_csrf()
             request.state.issue_anon = True
+        if request.method == "POST" and (request.url.path in ("/submit", "/batch") or request.url.path.endswith("/new-version")) and not request.state.user:
+            return RedirectResponse("/login", status_code=303)
+        if request.method == "POST":
+            length = request.headers.get("content-length", "")
+            if not length.isdigit() or int(length) > settings.max_upload_bytes + 1024**2:
+                return PlainTextResponse("请求过大或缺少长度", status_code=413)
         response = await call_next(request)
         apply_cookie(request, response)
         for key, value in SECURITY_HEADERS.items():
@@ -747,5 +813,7 @@ def install(app: FastAPI) -> None:
     app.state.templates = templates
     install_middleware(app)
     install_exceptions(app)
+    from app.enterprise import enterprise
+    app.include_router(enterprise)
     app.include_router(router)
     app.mount("/static", StaticFiles(directory=str(app.state.static_dir)), name="static")

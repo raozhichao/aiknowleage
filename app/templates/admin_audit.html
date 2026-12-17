@@ -2,7 +2,7 @@
 {% block title %}审计 · 朔原科技{% endblock %}
 {% block content %}
 <h1>审计日志</h1>
-<p class="meta">保留事件发生后 30 天。记录操作者、时间、动作、对象和结果，不记录文件内容或下载令牌。普通成员不能查看或修改。</p>
+<p class="meta">保留事件发生后 {{ request.app.state.settings.audit_retention_days }} 天。记录操作者、时间、动作、对象和结果，不记录文件内容或下载令牌。普通成员不能查看或修改。</p>
 <form class="filters" method="get" action="/admin/audit">
   <label>条目编号
     <input type="text" name="item_id" value="{{ item_id }}">

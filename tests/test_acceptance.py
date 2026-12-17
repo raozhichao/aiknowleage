@@ -176,28 +176,40 @@ class TestAC02:
             assert other.status_code == 200
             assert "项目B周报" in other.text
 
-    def test_admin_reads_published_item_without_membership_and_without_download(self, app, admin):
+    def test_admin_has_all_space_permissions_without_membership(self, app, admin):
+        training = space_id_by_name(admin, "全员培训区")
         space = create_space(admin, "项目A")
+        workshop = create_space(admin, "车间", kind="department")
+        submit_page = admin.get("/submit")
+        assert f'<option value="{training}">全员培训区</option>' in submit_page.text
+        assert f'<option value="{space}">项目A</option>' in submit_page.text
+        assert f'<option value="{workshop}">车间</option>' in submit_page.text
         create_account(admin, "zhao.tg", "赵投稿")
-        create_account(admin, "qian.wh", "钱维护")
         grant(admin, space, _ids(admin, "zhao.tg"), can_submit=True, can_view=True)
-        grant(admin, space, _ids(admin, "qian.wh"), can_maintain=True, can_view=True)
         with logged_in(app, "zhao.tg") as submitter:
             item_id, version_id = submit_file(
                 submitter, space, "markdown", "管理员可见手册", markdown_bytes("管理员预览句子\n"), "admin-read.md"
             )
-        with logged_in(app, "qian.wh") as maintainer:
-            approve(maintainer, version_id)
+        assert f'data-version-id="{version_id}"' in admin.get("/review").text
+        approve(admin, version_id)
         found = admin.get("/search", params={"q": "管理员可见手册"})
         assert total_of(found.text) == 1
         page = admin.get(f"/items/{item_id}")
         assert page.status_code == 200
         assert "管理员预览句子" in page.text
-        assert "data-download-url" not in page.text
+        assert "data-download-url" in page.text
         preview = admin.get(f"/items/{item_id}/versions/{version_id}/preview")
         assert preview.status_code == 200
         download = admin.get(f"/items/{item_id}/versions/{version_id}/download")
-        assert download.status_code == 403
+        assert download.status_code == 200
+        assert download.content == markdown_bytes("管理员预览句子\n")
+
+        own_item, own_version = submit_file(
+            admin, training, "markdown", "管理员培训资料", markdown_bytes("培训资料\n"), "training.md"
+        )
+        assert 'data-status="pending"' in admin.get(f"/items/{own_item}/versions/{own_version}").text
+        assert post_raw(admin, f"/review/{own_version}/approve", {}).status_code == 403
+        assert admin.get(f"/items/{item_id}/new-version").status_code == 200
 
     def test_training_zone_is_view_only_by_default(self, app, admin):
         training = space_id_by_name(admin, "全员培训区")
@@ -298,7 +310,7 @@ class TestAC03:
             item_id, version_id = submit_file(submitter, space, "markdown", "即将下架规程", markdown_bytes("下架前正文\n"), "old.md")
         with logged_in(app, "qian.wh") as maintainer:
             approve(maintainer, version_id)
-            unpublish(maintainer, item_id)
+        unpublish(admin, item_id)
         with logged_in(app, "zhang.jia") as viewer:
             assert total_of(viewer.get("/search", params={"q": "即将下架规程"}).text) == 0
             direct = viewer.get(f"/items/{item_id}")
@@ -634,7 +646,9 @@ class TestAC06:
             assert "现行参数120".encode() in downloaded.content
         old_admin = admin.get(f"/items/{item_id}/versions/{v1}")
         assert old_admin.status_code == 200
-        assert admin.get(f"/items/{item_id}/versions/{v1}/download").status_code == 403
+        downloaded = admin.get(f"/items/{item_id}/versions/{v1}/download")
+        assert downloaded.status_code == 200
+        assert "现行参数120".encode() in downloaded.content
 
 
 class TestAC07:

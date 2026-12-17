@@ -2,10 +2,23 @@
 {% block title %}{{ space.name }} 权限 · 朔原科技{% endblock %}
 {% block content %}
 <h1>{{ space.name }}</h1>
-<p class="meta">{{ kind_label(space.kind) }}。查看和下载分开授予。权限在对方的下一次请求生效，不需要重新登录。</p>
+<p class="meta">{{ kind_label(space.kind) }}。管理员默认拥有全部空间权限。员工权限保存后立即生效。</p>
 {% if space.kind == "training" %}
-<p class="note">全员培训区对在职员工默认开放查看。下载、投稿和维护不会默认授予。</p>
+<p class="note">普通员工默认可以查看全员培训区的已发布资料。下载、投稿和维护按成员授权。</p>
 {% endif %}
+<form class="panel" action="/admin/operations" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="policy">
+  <input type="hidden" name="space" value="{{ space.id }}">
+  <label>审批流程<select name="mode">
+    {% for key,label in [('peer','他人审核'),('dual','两位他人审核'),('admin','允许管理员发布自己的投稿')] %}
+    <option value="{{ key }}" {% if mode==key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <p class="meta">修改流程后，待审稿件需重新初审。</p>
+  <button>保存审批流程</button>
+</form>
+{% if users %}
 <form class="panel" method="post" action="/admin/spaces/{{ space.id }}/grants">
   <h2>设置成员权限</h2>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -23,6 +36,7 @@
   </div>
   <p><button type="submit">保存</button></p>
 </form>
+{% endif %}
 <table>
   <thead><tr><th>成员</th><th>权限</th><th></th></tr></thead>
   <tbody>

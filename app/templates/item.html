@@ -9,6 +9,12 @@
 >
   <p class="meta"><a href="/spaces/{{ space_id }}">{{ space_name }}</a> · {{ type_label }} · {{ status_label(status) }} · 版本 {{ version_number }}</p>
   <h1 data-title="{{ title }}">{{ title }}</h1>
+  <p class="meta">KB-{{ item_id }} · {{ control.folder or '根目录' }}
+  {% if control.effective %} · 最早生效日 {{ control.effective }}{% endif %}
+  {% if control.archived_at %} · 作废归档于 {{ control.archived_at|fmt_time }}{% endif %}</p>
+  {% if control.reason %}<p>修订说明 · {{ control.reason }}</p>{% endif %}
+  {% if duplicate %}<p class="note">本空间存在内容完全相同的其他资料。</p>{% endif %}
+  {% if first %}<p>初审人 {{ first.display_name }} · {{ first.approved_at|fmt_time }}</p>{% endif %}
   {% if summary %}<p data-summary>{{ summary }}</p>{% endif %}
   {% if tags %}<p class="meta" data-tags>{{ tags|join(' ') }}</p>{% endif %}
   {% if filename %}<p class="meta" data-filename="{{ filename }}">文件名：{{ filename }}</p>{% endif %}
@@ -48,7 +54,7 @@
   {% if can_unpublish %}
   <form method="post" action="/items/{{ item_id }}/unpublish">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="danger" type="submit">下架</button>
+    <button class="danger" type="submit">下架并归档</button>
   </form>
   {% endif %}
 
@@ -57,14 +63,14 @@
     <h2>审批</h2>
     <form method="post" action="/review/{{ version_id }}/approve">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit">通过并发布</button>
+      <button type="submit">{{ '初审通过' if mode=='dual' and not first else '通过并发布' }}</button>
     </form>
-    <form method="post" action="/review/{{ version_id }}/reject">
+    {% if not own_submission %}<form method="post" action="/review/{{ version_id }}/reject">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label for="reason">驳回原因</label>
       <textarea id="reason" name="reason" required></textarea>
       <p><button class="danger" type="submit">驳回</button></p>
-    </form>
+    </form>{% endif %}
   </section>
   {% elif status == "pending" and own_submission %}
   <p class="note" data-self-review>不能审批自己提交的版本。</p>

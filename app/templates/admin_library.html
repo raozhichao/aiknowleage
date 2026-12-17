@@ -2,7 +2,7 @@
 {% block title %}资料总库 · 朔原科技{% endblock %}
 {% block content %}
 <h1>资料总库</h1>
-<p class="meta">账号管理员可以查看未发布和历史条目的信息。这不自动授予原件下载或审批权。员工检索仍然只返回已发布且有权查看的条目。</p>
+<p class="meta">管理所有空间的资料和版本。员工检索仅显示有权查看的现行资料。</p>
 <form class="filters" method="get" action="/admin/library">
   <label>关键词
     <input type="search" name="q" value="{{ query }}">

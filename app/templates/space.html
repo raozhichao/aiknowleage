@@ -4,14 +4,19 @@
 <h1 data-space-name="{{ space.name }}">{{ space.name }}</h1>
 <p class="meta">{{ kind_label(space.kind) }}</p>
 {% if space.description %}<p>{{ space.description }}</p>{% endif %}
-<ul class="results" data-results data-total="{{ items|length }}">
-  {% for item in items %}
+{% macro branch(node) %}
+  {% for name,child in node.items() if name %}
+    <details open><summary>{{ name }}</summary><div class="panel">{{ branch(child) }}</div></details>
+  {% endfor %}
+  <ul class="results" data-results data-total="{{ items|length }}">
+  {% for item in node.get('',[]) %}
   <li data-item-id="{{ item.id }}" data-title="{{ item.title }}">
     <a href="/items/{{ item.id }}">{{ item.title }}</a>
     <div class="meta">{{ item.type_label }}{% if item.filename %} · {{ item.filename }}{% endif %}</div>
   </li>
-  {% else %}
-  <li class="meta">这个空间还没有已发布资料。</li>
+
   {% endfor %}
 </ul>
+{% endmacro %}
+{% if items %}{{ branch(tree) }}{% else %}<p>这个空间还没有已发布资料。</p>{% endif %}
 {% endblock %}

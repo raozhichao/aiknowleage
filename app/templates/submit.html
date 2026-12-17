@@ -21,6 +21,9 @@
   </select>
   <label for="title">标题</label>
   <input id="title" name="title" type="text" required maxlength="200">
+  <label>目录路径<input name="folder" placeholder="生产部/冲压/规程" maxlength="240" value="{{ control.folder if control else '' }}"></label>
+  <label>最早生效日（到期后人工审批发布）<input name="effective" type="date"></label>
+  <label>修订说明<input name="reason" maxlength="500" ></label>
   <label for="summary">简介 / 说明</label>
   <textarea id="summary" name="summary" maxlength="4000"></textarea>
   <label for="tags">标签</label>
@@ -37,5 +40,13 @@
   </div>
   <p><button type="submit">提交审核</button></p>
 </form>
+<details class="panel"><summary>批量投稿</summary>
+<form action="/batch" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>空间<select name="space_id">{% for s in spaces %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+  <label>目录路径<input name="folder" maxlength="240"></label>
+  <label>最多 20 份，以文件名为标题，总计最多 100 MB<input type="file" name="files" multiple required></label>
+  <button>整批提交审核</button>
+</form></details>
 {% endif %}
 {% endblock %}
